@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chuẩn Hóa Hóa Đơn GTGT</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">HĐ</div>
+      <div>
+        <h1>Chuẩn Hóa Hóa Đơn GTGT</h1>
+        <p>Đầy đủ 12 cột chuẩn • Tự động tách tiền thuế &amp; đơn giá sau thuế theo từng mặt hàng</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button id="btnOpenFolderModal" class="btn btn-outline">Quét thư mục</button>
+      <button id="btnOpenAiModal" class="btn btn-outline">Cài đặt AI (Scan/Ảnh)</button>
+      <button id="btnExportExcel" class="btn btn-excel" disabled>Xuất Excel (.xlsx)</button>
+      <button id="btnExportPdf" class="btn btn-pdf" disabled>Xuất PDF Chuẩn (.pdf)</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div id="dropZone" class="dropzone">
+        <input id="fileInput" type="file" multiple accept=".pdf,.xml,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff" hidden />
+        <div class="dropzone-icon">📄</div>
+        <div class="dropzone-title">Kéo thả, chọn hoặc dán ảnh (Ctrl+V)</div>
+        <div class="dropzone-sub">Chọn nhiều file/ảnh cùng lúc: .XML, .PDF, .PNG, .JPG, .WEBP</div>
+        <div class="dropzone-actions">
+          <button id="btnBrowseFiles" type="button" class="btn btn-primary btn-sm">Chọn nhiều file/ảnh</button>
+          <button id="btnPasteImages" type="button" class="btn btn-outline btn-sm">Dán ảnh (Ctrl+V)</button>
+        </div>
+      </div>
+
+      <div class="sidebar-header">
+        <span>Danh sách hóa đơn (<span id="invoiceCount">0</span>)</span>
+        <button id="btnClearAll" class="link-btn" title="Xóa tất cả">Xóa hết</button>
+      </div>
+
+      <div id="invoiceList" class="invoice-list">
+        <div class="empty-hint">Chưa có hóa đơn nào được tải lên.</div>
+      </div>
+    </aside>
+
+    <!-- Main Detail Area -->
+    <main class="main-panel">
+      <div id="emptyState" class="empty-state">
+        <div class="empty-card">
+          <h2>Bắt đầu chuẩn hóa hóa đơn nhà cung cấp</h2>
+          <p>
+            Tải lên hóa đơn <b>XML</b>, <b>PDF</b> hoặc <b>ảnh chụp/scan</b> của bất kỳ nhà cung cấp nào,
+            hoặc bấm <b>"Quét thư mục"</b> để đọc hàng loạt hóa đơn từ thư mục trên máy.
+          </p>
+          <ul>
+            <li>Tự động nhận diện và chuẩn hóa về đủ cột: <b>STT, Tên hàng hóa, Số lô, Hạn sử dụng, ĐVT, Số lượng, Đơn giá, Thành tiền, Thuế suất, Tiền thuế GTGT, Thành tiền sau thuế GTGT</b>.</li>
+            <li>Tự động tách <b>Tiền thuế GTGT</b> và tính <b>Đơn giá sau thuế</b> cho từng đơn vị số lượng của từng mặt hàng.</li>
+            <li>Chỉnh sửa trực tiếp, đối chiếu ảnh hóa đơn gốc và xuất ra <b>Excel (.xlsx)</b> hoặc <b>PDF mẫu chuẩn</b>.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div id="editorView" class="editor-view hidden">
+        <!-- Toolbar -->
+        <div class="editor-toolbar">
+          <div class="toolbar-left">
+            <span id="badgeSource" class="pill">PDF</span>
+            <span id="badgeFilename" class="filename"></span>
+            <div class="view-switch" role="tablist" aria-label="Chế độ xem">
+              <button id="btnViewStandard" type="button" class="view-btn active">Bản hóa đơn chuẩn</button>
+              <button id="btnViewEdit" type="button" class="view-btn">Chỉnh sửa dữ liệu</button>
+            </div>
+          </div>
+          <div class="toolbar-right">
+            <label class="checkbox-inline">
+              <input type="checkbox" id="chkTogglePreview" checked />
+              Hiện bản gốc
+            </label>
+            <button id="btnRecalc" class="btn btn-outline btn-sm">Tính lại thuế &amp; sau thuế</button>
+            <button id="btnExportSinglePdf" class="btn btn-pdf btn-sm">Xuất PDF hóa đơn này</button>
+          </div>
+        </div>
+
+        <!-- Warnings -->
+        <div id="warningBox" class="warning-box hidden"></div>
+
+        <div id="splitPane" class="split-pane">
+          <!-- Original Preview -->
+          <div id="previewPane" class="preview-pane">
+            <div class="pane-title">Bản gốc đối chiếu</div>
+            <div id="previewContent" class="preview-content">
+              <div class="empty-hint">Không có ảnh xem trước cho định dạng này.</div>
+            </div>
+          </div>
+
+          <!-- Normalized Invoice Area -->
+          <div class="form-pane">
+            <!-- Compact Quick Tax Bar (always visible) -->
+            <div class="quick-bar">
+              <div class="quick-item">
+                <label for="fDefaultTax">Áp dụng thuế suất cho dòng trống:</label>
+                <select id="fDefaultTax">
+                  <option value="">-- Giữ nguyên từng dòng --</option>
+                  <option value="KCT">KCT (Không chịu thuế)</option>
+                  <option value="0%">0%</option>
+                  <option value="5%">5%</option>
+                  <option value="8%">8%</option>
+                  <option value="10%">10%</option>
+                </select>
+              </div>
+              <label class="checkbox-inline quick-check">
+                <input type="checkbox" id="fPricesIncludeVat" />
+                Giá gốc đã bao gồm VAT (tách ngược trước thuế)
+              </label>
+              <button id="btnQuickAddRow" type="button" class="btn btn-primary btn-sm">+ Thêm / Sửa dòng</button>
+            </div>
+
+            <!-- Standard Invoice Visual View (matching hóa đơn chuẩn.pdf) -->
+            <div id="standardInvoiceWrap" class="std-invoice-scroll">
+              <div id="standardInvoiceSheet" class="std-invoice-sheet"></div>
+            </div>
+
+            <!-- Editable Form + 12-col Table (toggle via "Chỉnh sửa dữ liệu") -->
+            <div id="editModeWrap" class="edit-mode-wrap hidden">
+              <!-- Metadata grid -->
+              <div class="card">
+                <div class="card-title">Thông tin chung hóa đơn</div>
+                <div class="meta-grid">
+                  <div class="field">
+                    <label>Nhà cung cấp (Bên bán)</label>
+                    <input id="fSellerName" type="text" />
+                  </div>
+                  <div class="field">
+                    <label>MST Bên bán</label>
+                    <input id="fSellerTax" type="text" />
+                  </div>
+                  <div class="field">
+                    <label>Địa chỉ Bên bán</label>
+                    <input id="fSellerAddress" type="text" />
+                  </div>
+                  <div class="field">
+                    <label>Ký hiệu (Serial)</label>
+                    <input id="fSerial" type="text" />
+                  </div>
+                  <div class="field">
+                    <label>Số hóa đơn</label>
+                    <input id="fNumber" type="text" />
+                  </div>
+                  <div class="field">
+                    <label>Ngày hóa đơn</label>
+                    <input id="fDate" type="text" placeholder="DD/MM/YYYY" />
+                  </div>
+                  <div class="field">
+                    <label>Mã CQT</label>
+                    <input id="fCqt" type="text" />
+                  </div>
+                  <div class="field">
+                    <label>Đơn vị mua</label>
+                    <input id="fBuyerName" type="text" />
+                  </div>
+                  <div class="field">
+                    <label>MST Bên mua</label>
+                    <input id="fBuyerTax" type="text" />
+                  </div>
+                  <div class="field">
+                    <label>Địa chỉ Bên mua</label>
+                    <input id="fBuyerAddress" type="text" />
+                  </div>
+                  <div class="field">
+                    <label>Hình thức thanh toán</label>
+                    <input id="fPaymentMethod" type="text" placeholder="TM/CK" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- 12-Column Editable Table -->
+              <div class="card">
+                <div class="card-header-row">
+                  <div class="card-title">Bảng hàng hóa, dịch vụ chuẩn (12 cột)</div>
+                  <button id="btnAddRow" type="button" class="btn btn-primary btn-sm">+ Thêm dòng</button>
+                </div>
+                <div class="table-wrap">
+                  <table class="std-table">
+                    <thead>
+                      <tr>
+                        <th style="width:48px">STT<br/><small>(A)</small></th>
+                        <th style="min-width:240px">Tên hàng hóa, dịch vụ<br/><small>(B)</small></th>
+                        <th style="width:92px">Số lô<br/><small>(C)</small></th>
+                        <th style="width:105px">Hạn sử dụng<br/><small>(D)</small></th>
+                        <th style="width:72px">ĐVT<br/><small>(E)</small></th>
+                        <th style="width:86px">Số lượng<br/><small>(1)</small></th>
+                        <th style="width:118px">Đơn giá<br/><small>(2)</small></th>
+                        <th style="width:132px">Tổng tiền trước thuế<br/><small>(3=1×2)</small></th>
+                        <th style="width:86px">Thuế suất<br/><small>(4)</small></th>
+                        <th style="width:120px">Tiền thuế GTGT<br/><small>(5=3×4)</small></th>
+                        <th style="width:138px" class="col-after">Tổng tiền sau thuế<br/><small>(6=3+5)</small></th>
+                        <th style="width:130px" class="col-highlight">Đơn giá sau thuế<br/><small>(7=6/1)</small></th>
+                        <th style="width:44px">Xóa</th>
+                      </tr>
+                    </thead>
+                    <tbody id="itemsBody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Summary Table -->
+              <div class="card">
+                <div class="card-title">Tổng hợp (General)</div>
+                <table class="sum-table">
+                  <thead>
+                    <tr>
+                      <th>Phân loại thuế suất</th>
+                      <th class="num">Thành tiền (Trước thuế)</th>
+                      <th class="num">Tiền thuế (VAT)</th>
+                      <th class="num">Giá trị thanh toán (Sau thuế)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="summaryBody"></tbody>
+                </table>
+                <div class="words-line">
+                  Số tiền viết bằng chữ: <strong id="amountWords"></strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Folder Scan Modal -->
+  <div id="folderModal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card">
+      <h3>Quét hàng loạt hóa đơn từ thư mục</h3>
+      <p>Nhập đường dẫn thư mục chứa các file hóa đơn (.xml, .pdf, .png, .jpg) trên máy tính:</p>
+      <input id="inputFolderPath" type="text" value="C:\Users\HP\Downloads\hóa đơn" />
+      <label class="checkbox-inline" style="margin-top:10px">
+        <input type="checkbox" id="chkFolderRecursive" />
+        Quét cả thư mục con bên trong
+      </label>
+      <div class="modal-actions">
+        <button id="btnCancelFolder" class="btn btn-outline">Đóng</button>
+        <button id="btnSubmitFolder" class="btn btn-primary">Quét thư mục</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI Settings Modal -->
+  <div id="aiModal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card">
+      <h3>Cài đặt AI Vision cho ảnh chụp &amp; PDF Scan</h3>
+      <p>
+        Các file <b>XML</b> và <b>PDF điện tử</b> được đọc trực tiếp chính xác 100% không cần API key.
+        Nếu bạn có file <b>ảnh chụp / PDF scan</b>, nhập Gemini API Key để trích xuất tự động:
+      </p>
+      <input id="inputGeminiKey" type="password" placeholder="AIza..." />
+      <div class="modal-actions">
+        <button id="btnCancelAi" class="btn btn-outline">Đóng</button>
+        <button id="btnSaveAi" class="btn btn-primary">Lưu cài đặt</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
