@@ -53,7 +53,7 @@ Hãy đọc toàn bộ hóa đơn trong ảnh và trả về DUY NHẤT một JS
       "quantity": 0,
       "unit_price": 0,
       "amount_before_tax": 0,
-      "tax_rate": "5%",
+      "tax_rate": "",
       "vat_amount": 0,
       "amount_after_tax": 0
     }
@@ -64,7 +64,8 @@ Hãy đọc toàn bộ hóa đơn trong ảnh và trả về DUY NHẤT một JS
 }
 Lưu ý quan trọng:
 - Tất cả các trường số (quantity, unit_price, amount_before_tax, vat_amount, amount_after_tax, stated_total_*) phải là số thuần (dạng float/int trong JSON, ví dụ 24600000 hoặc 8200.5, KHÔNG dùng dấu chấm phân cách hàng nghìn).
-- Nếu hóa đơn không ghi cột Thuế suất/Tiền thuế riêng từng dòng mà chỉ ghi ở phần tổng hợp cuối hóa đơn, vẫn trích xuất đầy đủ các dòng với tax_rate suy ra từ phần tổng hợp (hoặc để rỗng nếu không rõ) và vat_amount = 0 để hệ thống tự tách.
+- Nếu hóa đơn không ghi cột Thuế suất/Tiền thuế riêng từng dòng mà chỉ ghi ở phần tổng hợp cuối hóa đơn, vẫn trích xuất đầy đủ các dòng với tax_rate suy ra từ phần tổng hợp (hoặc để rỗng "" nếu không rõ) và vat_amount = 0 để hệ thống tự tách.
+- Nếu ảnh là bảng sản phẩm/đơn hàng bán lẻ (chỉ có Đơn giá, Chiết khấu, Thành tiền mà không có cột Thuế suất hay bảng tổng hợp tiền thuế GTGT), thì Thành tiền đó là thành tiền SAU THUẾ: hãy đặt "prices_include_vat": true, điền Thành tiền vào "amount_after_tax", giữ "tax_rate": "" (để hệ thống tự áp dụng mặc định: sản phẩm "tròng kính" 5%, các sản phẩm khác 8%) và tách ngược trước thuế.
 - Nếu Số lô / Hạn sử dụng nằm trong tên hàng hóa, hãy tách vào lot_number và expiry_date.
 """
 
@@ -287,6 +288,16 @@ def _json_to_invoice(
     sb = parse_vn_number(data.get("stated_total_before_tax"), 0.0)
     sv = parse_vn_number(data.get("stated_total_vat"), 0.0)
     sa = parse_vn_number(data.get("stated_total_after_tax"), 0.0)
+
+    # Retail/POS screenshots without any tax rate or VAT info have tax-inclusive Thành tiền
+    if (
+        not inv.prices_include_vat
+        and sb == 0.0
+        and sv == 0.0
+        and items
+        and all(not it.tax_rate and it.vat_amount == 0.0 for it in items)
+    ):
+        inv.prices_include_vat = True
 
     return normalize_invoice(
         inv,

@@ -32,6 +32,14 @@ def extract_lot_and_expiry_from_text(text: str) -> tuple[str, str]:
     return lot, exp
 
 
+def infer_default_tax_rate_by_name(name: str) -> tuple[str, float]:
+    """Return default VAT rate based on product name: 'tròng kính' -> 5%, others -> 8%."""
+    lowered = (name or "").strip().lower()
+    if "tròng kính" in lowered or "trong kinh" in lowered:
+        return "5%", 0.05
+    return "8%", 0.08
+
+
 def normalize_invoice(
     invoice: StandardInvoice,
     default_tax_rate: Optional[str] = None,
@@ -42,8 +50,11 @@ def normalize_invoice(
 ) -> StandardInvoice:
     """Normalize line items, split per-item VAT and post-tax unit price, and build summary."""
     warnings: list[str] = list(invoice.warnings)
+    auto_optical_mode = (default_tax_rate or "").strip().upper() == "AUTO_OPTICAL"
     default_label, default_ratio = (
-        parse_tax_rate(default_tax_rate) if default_tax_rate else ("", None)
+        parse_tax_rate(default_tax_rate)
+        if default_tax_rate and not auto_optical_mode
+        else ("", None)
     )
 
     normalized_items: list[InvoiceItem] = []
@@ -62,18 +73,15 @@ def normalize_invoice(
 
         # Normalize tax rate
         raw_rate_str = (item.tax_rate or "").strip()
-        if not raw_rate_str and default_label:
-            rate_label, rate_ratio = default_label, default_ratio
+        if auto_optical_mode:
+            rate_label, rate_ratio = infer_default_tax_rate_by_name(item.name)
+        elif not raw_rate_str:
+            if default_label:
+                rate_label, rate_ratio = default_label, default_ratio
+            else:
+                rate_label, rate_ratio = infer_default_tax_rate_by_name(item.name)
         else:
             rate_label, rate_ratio = parse_tax_rate(raw_rate_str)
-            # If item had 0%/empty while invoice has an inferred default tax rate and no explicit vat_amount
-            if (
-                not raw_rate_str
-                and default_label
-                and default_ratio is not None
-                and item.vat_amount == 0
-            ):
-                rate_label, rate_ratio = default_label, default_ratio
 
         item.tax_rate = rate_label
         eff_rate = 0.0 if rate_ratio is None else rate_ratio

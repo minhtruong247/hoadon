@@ -511,22 +511,44 @@ function renderEditor(inv) {
         ]);
         item[key] = numericKeys.has(key) ? Number(inp.value || 0) : inp.value;
 
-        // If quantity or unit_price changed, clear amount_before_tax if user didn't edit it directly
-        if (key === "quantity" || key === "unit_price") {
-          item.amount_before_tax = Math.round(item.quantity * item.unit_price);
-          item.vat_amount = 0;
-          item.amount_after_tax = 0;
-          recalculateActive(true);
-        } else if (key === "amount_before_tax" || key === "tax_rate") {
-          item.vat_amount = 0;
-          item.amount_after_tax = 0;
-          recalculateActive(true);
-        } else if (key === "vat_amount") {
-          item.amount_after_tax = item.amount_before_tax + item.vat_amount;
-          recalculateActive(false);
-        } else if (key === "amount_after_tax") {
-          item.vat_amount = item.amount_after_tax - item.amount_before_tax;
-          recalculateActive(false);
+        // Update amounts depending on whether source prices include VAT
+        if (inv.prices_include_vat) {
+          if (key === "quantity" || key === "unit_price") {
+            item.amount_after_tax = Math.round(item.quantity * item.unit_price);
+            item.vat_amount = 0;
+            item.amount_before_tax = 0;
+            recalculateActive(true);
+          } else if (key === "tax_rate") {
+            item.vat_amount = 0;
+            item.amount_before_tax = 0;
+            recalculateActive(true);
+          } else if (key === "amount_after_tax") {
+            recalculateActive(true);
+          } else if (key === "amount_before_tax" || key === "vat_amount") {
+            item.amount_after_tax = item.amount_before_tax + item.vat_amount;
+            recalculateActive(false);
+          } else if (key === "name" && !item.tax_rate) {
+            item.tax_rate = defaultTaxRateForName(item.name);
+            recalculateActive(true);
+          }
+        } else {
+          // If quantity or unit_price changed, clear amount_before_tax if user didn't edit it directly
+          if (key === "quantity" || key === "unit_price") {
+            item.amount_before_tax = Math.round(item.quantity * item.unit_price);
+            item.vat_amount = 0;
+            item.amount_after_tax = 0;
+            recalculateActive(true);
+          } else if (key === "amount_before_tax" || key === "tax_rate") {
+            item.vat_amount = 0;
+            item.amount_after_tax = 0;
+            recalculateActive(true);
+          } else if (key === "vat_amount") {
+            item.amount_after_tax = item.amount_before_tax + item.vat_amount;
+            recalculateActive(false);
+          } else if (key === "amount_after_tax") {
+            item.vat_amount = item.amount_after_tax - item.amount_before_tax;
+            recalculateActive(false);
+          }
         }
       });
     });
@@ -590,6 +612,10 @@ async function downloadExport(endpoint, invoicesToExport, defaultName) {
   a.remove();
   URL.revokeObjectURL(url);
   showToast(`Đã tải xuống ${defaultName}`);
+}
+
+function defaultTaxRateForName(name) {
+  return /tròng\s*kính|trong\s*kinh/i.test(String(name || "")) ? "5%" : "8%";
 }
 
 function escapeHtml(s) {
@@ -694,7 +720,7 @@ el("btnAddRow").onclick = () => {
     quantity: 1,
     unit_price: 0,
     amount_before_tax: 0,
-    tax_rate: "5%",
+    tax_rate: defaultTaxRateForName("Mặt hàng mới"),
     vat_amount: 0,
     amount_after_tax: 0,
     unit_price_after_tax: 0,

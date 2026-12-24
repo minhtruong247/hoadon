@@ -98,3 +98,114 @@ def test_reverse_split_when_prices_include_vat():
     assert norm.items[0].vat_amount == 100000.0
     assert norm.items[0].unit_price == 100000.0
     assert norm.items[0].unit_price_after_tax == 110000.0
+
+
+def test_default_tax_by_product_name_and_after_tax_split():
+    inv = StandardInvoice(
+        prices_include_vat=True,
+        items=[
+            InvoiceItem(
+                stt=1,
+                name="Tròng kính SV 1.56 HMC+0.75-1.50",
+                quantity=1,
+                unit_price=125000,
+                amount_after_tax=125000,
+                tax_rate="",
+            ),
+            InvoiceItem(
+                stt=2,
+                name="Tròng kính SV 1.56 HMC+0.50-1.00",
+                quantity=1,
+                unit_price=125000,
+                amount_after_tax=125000,
+                tax_rate="",
+            ),
+            InvoiceItem(
+                stt=3,
+                name="Gọng kính trẻ em plastic hiệu Exfash EF422032 C5 45",
+                quantity=1,
+                unit_price=660000,
+                amount_after_tax=660000,
+                tax_rate="",
+            ),
+        ],
+    )
+    norm = normalize_invoice(inv)
+    assert norm.items[0].tax_rate == "5%"
+    assert norm.items[0].amount_before_tax == 119048.0
+    assert norm.items[0].vat_amount == 5952.0
+    assert norm.items[0].amount_after_tax == 125000.0
+
+    assert norm.items[1].tax_rate == "5%"
+    assert norm.items[1].amount_before_tax == 119048.0
+    assert norm.items[1].vat_amount == 5952.0
+
+    assert norm.items[2].tax_rate == "8%"
+    assert norm.items[2].amount_before_tax == 611111.0
+    assert norm.items[2].vat_amount == 48889.0
+    assert norm.items[2].amount_after_tax == 660000.0
+    assert norm.total_after_tax == 910000.0
+
+
+def test_auto_optical_default_tax_mode():
+    inv = StandardInvoice(
+        prices_include_vat=True,
+        items=[
+            InvoiceItem(
+                stt=1,
+                name="Tròng kính chống ánh sáng xanh",
+                quantity=1,
+                amount_after_tax=105000,
+                tax_rate="10%",
+            ),
+            InvoiceItem(
+                stt=2,
+                name="Hộp đựng kính",
+                quantity=1,
+                amount_after_tax=108000,
+                tax_rate="0%",
+            ),
+        ],
+    )
+    norm = normalize_invoice(inv, default_tax_rate="AUTO_OPTICAL")
+    assert norm.items[0].tax_rate == "5%"
+    assert norm.items[0].amount_before_tax == 100000.0
+    assert norm.items[0].vat_amount == 5000.0
+
+    assert norm.items[1].tax_rate == "8%"
+    assert norm.items[1].amount_before_tax == 100000.0
+    assert norm.items[1].vat_amount == 8000.0
+
+
+def test_ocr_json_to_invoice_infers_tax_inclusive_when_no_vat_info():
+    from app.parsers.ocr_parser import _json_to_invoice
+
+    data = {
+        "prices_include_vat": False,
+        "items": [
+            {
+                "stt": 1,
+                "name": "Tròng kính SV 1.56 HMC+0.75-1.50",
+                "quantity": 1,
+                "unit_price": 125000,
+                "amount_after_tax": 125000,
+                "tax_rate": "",
+                "vat_amount": 0,
+            },
+            {
+                "stt": 2,
+                "name": "Gọng kính trẻ em plastic hiệu Exfash EF422032 C5 45",
+                "quantity": 1,
+                "unit_price": 660000,
+                "amount_after_tax": 660000,
+                "tax_rate": "",
+                "vat_amount": 0,
+            },
+        ],
+    }
+    inv = _json_to_invoice(data, filename="pos.jpg", source_type="image", preview_b64=None)
+    assert inv.prices_include_vat is True
+    assert inv.items[0].tax_rate == "5%"
+    assert inv.items[0].amount_before_tax == 119048.0
+    assert inv.items[1].tax_rate == "8%"
+    assert inv.items[1].amount_before_tax == 611111.0
