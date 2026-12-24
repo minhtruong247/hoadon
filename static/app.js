@@ -663,11 +663,51 @@ el("btnPasteImages").onclick = async () => {
   }
 };
 
+async function parsePastedTable(html, text) {
+  showToast("Đang đọc bảng sản phẩm vừa dán...");
+  try {
+    const res = await fetch("/api/parse-text", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ html: html || "", text: text || "" }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Không đọc được bảng vừa dán");
+    }
+    const inv = await res.json();
+    state.invoices.push(inv);
+    state.activeIdx = state.invoices.length - 1;
+    renderAll();
+    if (inv.items && inv.items.length) {
+      showToast(`Đã nhận ${inv.items.length} dòng sản phẩm tức thì!`);
+    } else {
+      showToast("Chưa nhận diện được dòng hàng hóa từ dữ liệu dán.");
+    }
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
 document.addEventListener("paste", (e) => {
   const files = extractFilesFromClipboard(e.clipboardData);
-  if (!files.length) return;
-  e.preventDefault();
-  uploadFiles(files);
+  if (files.length) {
+    e.preventDefault();
+    uploadFiles(files);
+    return;
+  }
+
+  // If not typing inside an input/textarea, allow pasting HTML table or tab-separated text from Sapo/Excel
+  const activeTag = (document.activeElement && document.activeElement.tagName) || "";
+  if (activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT") {
+    return;
+  }
+  const html = e.clipboardData ? e.clipboardData.getData("text/html") : "";
+  const text = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
+  if ((html && /<table/i.test(html)) || (text && text.includes("\t"))) {
+    e.preventDefault();
+    parsePastedTable(html, text);
+  }
 });
 
 const dz = el("dropZone");

@@ -73,15 +73,21 @@ Lưu ý quan trọng:
 
 def _image_bytes_to_png_b64_list(raw_bytes: bytes, is_pdf: bool) -> list[str]:
     images_b64: list[str] = []
+    max_dim = 1600
     if is_pdf:
         doc = fitz.open(stream=raw_bytes, filetype="pdf")
         for page in doc[:5]:  # up to 5 pages
-            pix = page.get_pixmap(dpi=180)
-            images_b64.append(base64.b64encode(pix.tobytes("png")).decode("ascii"))
+            pix = page.get_pixmap(dpi=150)
+            img = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB")
+            img.thumbnail((max_dim, max_dim))
+            buf = io.BytesIO()
+            img.save(buf, format="PNG", optimize=True)
+            images_b64.append(base64.b64encode(buf.getvalue()).decode("ascii"))
     else:
         img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+        img.thumbnail((max_dim, max_dim))
         buf = io.BytesIO()
-        img.save(buf, format="PNG")
+        img.save(buf, format="PNG", optimize=True)
         images_b64.append(base64.b64encode(buf.getvalue()).decode("ascii"))
     return images_b64
 
@@ -101,11 +107,10 @@ def _call_gemini_vision(images_b64: list[str], api_key: str) -> dict[str, Any]:
     }
 
     models = [
+        "gemini-2.0-flash",
         "gemini-2.5-flash",
         "gemini-2.5-flash-lite",
-        "gemini-2.0-flash",
         "gemini-flash-latest",
-        "gemini-2.0-flash-lite",
     ]
     if key.startswith("AQ."):
         candidate_urls = [
@@ -127,7 +132,7 @@ def _call_gemini_vision(images_b64: list[str], api_key: str) -> dict[str, Any]:
     for url in candidate_urls:
         for attempt in range(2):
             try:
-                r = httpx.post(url, json=payload, timeout=60.0)
+                r = httpx.post(url, json=payload, timeout=25.0)
                 if r.status_code == 404:
                     resp = r
                     break

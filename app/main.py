@@ -15,6 +15,7 @@ from app.exporters.pdf_exporter import export_invoices_to_pdf
 from app.models import StandardInvoice
 from app.normalizer import normalize_invoice
 from app.parsers import parse_invoice_file
+from app.parsers.text_parser import parse_clipboard_table
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
@@ -36,6 +37,11 @@ class FolderScanRequest(BaseModel):
 
 class ExportRequest(BaseModel):
     invoices: list[StandardInvoice]
+
+
+class TextParseRequest(BaseModel):
+    html: str = ""
+    text: str = ""
 
 
 @app.get("/api/health")
@@ -103,6 +109,11 @@ def normalize_endpoint(req: NormalizeRequest) -> StandardInvoice:
         default_tax_rate=req.default_tax_rate,
         recalculate_vat=req.recalculate_vat,
     )
+
+
+@app.post("/api/parse-text", response_model=StandardInvoice)
+def parse_text_endpoint(req: TextParseRequest) -> StandardInvoice:
+    return parse_clipboard_table(html=req.html, text=req.text)
 
 
 @app.post("/api/export/excel")
