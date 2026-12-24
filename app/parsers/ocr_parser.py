@@ -90,10 +90,7 @@ def _call_gemini_vision(images_b64: list[str], api_key: str) -> dict[str, Any]:
     for b64 in images_b64:
         parts.append({"inline_data": {"mime_type": "image/png", "data": b64}})
 
-    url = (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"gemini-2.5-flash:generateContent?key={api_key.strip()}"
-    )
+    key = api_key.strip()
     payload = {
         "contents": [{"parts": parts}],
         "generationConfig": {
@@ -101,8 +98,45 @@ def _call_gemini_vision(images_b64: list[str], api_key: str) -> dict[str, Any]:
             "responseMimeType": "application/json",
         },
     }
-    resp = httpx.post(url, json=payload, timeout=60.0)
-    resp.raise_for_status()
+
+    models = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"]
+    if key.startswith("AQ."):
+        candidate_urls = [
+            f"https://aiplatform.googleapis.com/v1/publishers/google/models/{m}:generateContent?key={key}"
+            for m in models
+        ] + [
+            f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={key}"
+            for m in models
+        ]
+    else:
+        candidate_urls = [
+            f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={key}"
+            for m in models
+        ]
+
+    resp: Optional[httpx.Response] = None
+    last_exc: Optional[Exception] = None
+    for url in candidate_urls:
+        try:
+            r = httpx.post(url, json=payload, timeout=60.0)
+            if r.status_code == 404:
+                resp = r
+                continue
+            r.raise_for_status()
+            resp = r
+            break
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 404:
+                last_exc = exc
+                continue
+            raise
+    else:
+        if last_exc is not None:
+            raise last_exc
+        if resp is not None:
+            resp.raise_for_status()
+
+    assert resp is not None
     data = resp.json()
     text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
     # Strip markdown code fences if present
@@ -182,12 +216,13 @@ def parse_image_or_scanned_pdf(
                 preview_b64=preview_b64,
             )
         except Exception as exc:
+            safe_msg = re.sub(r"([?&]key=)[^&\s'\"]+", r"\1***", str(exc))
             inv = StandardInvoice(
                 source_filename=filename,
                 source_type=source_type,
                 supplier_template="vision_error",
                 preview_image_base64=preview_b64,
-                warnings=[f"Lỗi khi gọi Gemini Vision API: {exc}"],
+                warnings=[f"Lỗi khi gọi Gemini Vision API: {safe_msg}"],
             )
             return normalize_invoice(inv)
 
