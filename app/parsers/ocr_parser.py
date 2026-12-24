@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 from typing import Any, Optional
 
 import pymupdf as fitz
@@ -99,7 +100,13 @@ def _call_gemini_vision(images_b64: list[str], api_key: str) -> dict[str, Any]:
         },
     }
 
-    models = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"]
+    models = [
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash",
+        "gemini-flash-latest",
+        "gemini-2.0-flash-lite",
+    ]
     if key.startswith("AQ."):
         candidate_urls = [
             f"https://aiplatform.googleapis.com/v1/publishers/google/models/{m}:generateContent?key={key}"
@@ -116,20 +123,33 @@ def _call_gemini_vision(images_b64: list[str], api_key: str) -> dict[str, Any]:
 
     resp: Optional[httpx.Response] = None
     last_exc: Optional[Exception] = None
+    retryable_statuses = {404, 429, 500, 502, 503, 504}
     for url in candidate_urls:
-        try:
-            r = httpx.post(url, json=payload, timeout=60.0)
-            if r.status_code == 404:
+        for attempt in range(2):
+            try:
+                r = httpx.post(url, json=payload, timeout=60.0)
+                if r.status_code == 404:
+                    resp = r
+                    break
+                if r.status_code in {429, 500, 502, 503, 504}:
+                    resp = r
+                    if attempt == 0:
+                        time.sleep(1.0)
+                        continue
+                    break
+                r.raise_for_status()
                 resp = r
-                continue
-            r.raise_for_status()
-            resp = r
+                break
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code in retryable_statuses:
+                    last_exc = exc
+                    if exc.response.status_code != 404 and attempt == 0:
+                        time.sleep(1.0)
+                        continue
+                    break
+                raise
+        if resp is not None and resp.status_code < 400:
             break
-        except httpx.HTTPStatusError as exc:
-            if exc.response.status_code == 404:
-                last_exc = exc
-                continue
-            raise
     else:
         if last_exc is not None:
             raise last_exc
